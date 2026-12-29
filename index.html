@@ -1,1 +1,227 @@
+<!DOCTYPE html>
+<html lang="so">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garaashka Lacagta</title>
+<style>
+:root{--g:#1b4332;--g2:#2d6a4f;--c:#2b2d31;--bad:#b00020}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#fff;color:var(--c)}
+header{background:var(--g);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+header h1{font-size:18px;margin:0}
+header button{background:#fff;color:var(--g);border:0;padding:6px 12px;border-radius:6px;cursor:pointer}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;background:#f3f5f4;border-bottom:1px solid #dde}
+nav button{border:1px solid var(--g2);background:#fff;color:var(--g);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:14px}
+nav button.on{background:var(--g);color:#fff}
+main{padding:14px;max-width:900px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.card{border-top:4px solid var(--g2);background:#f8faf9;padding:12px;border-radius:8px}
+.card small{color:#666}
+.card b{display:block;font-size:20px;margin-top:4px}
+form{display:grid;gap:8px;margin-bottom:16px;background:#f8faf9;padding:12px;border-radius:8px}
+label{font-size:13px;font-weight:bold}
+input,textarea{padding:9px;border:1px solid #bbb;border-radius:6px;font-size:15px;width:100%}
+form>button{background:var(--g);color:#fff;border:0;padding:10px;border-radius:6px;font-size:15px;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px;border-bottom:1px solid #e3e3e3;text-align:left;vertical-align:top}
+th{background:#eef2f0}
+.num{text-align:right;white-space:nowrap}
+.del{background:none;border:0;color:var(--bad);cursor:pointer}
+.err{color:var(--bad);font-size:13px;min-height:16px}
+.wrap{overflow-x:auto}
+#lock{position:fixed;inset:0;background:#fff;display:flex;align-items:center;justify-content:center;z-index:10}
+#lock div{width:min(320px,90%);text-align:center;display:grid;gap:10px}
+</style>
+</head>
+<body>
+
+<div id="lock"><div>
+<h2>Garaashka Lacagta</h2>
+<input id="pw" type="password" placeholder="Furaha sirta ah" autocomplete="current-password">
+<button id="enter" style="background:#1b4332;color:#fff;border:0;padding:10px;border-radius:6px">Gal</button>
+<div class="err" id="lockerr"></div>
+</div></div>
+
+<header>
+<h1>Garaashka Lacagta</h1>
+<button id="logout">Ka bax</button>
+</header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+
+<script>
+const KEY='garaash_data_v1';
+const SECTIONS=[
+ {id:'goomis',name:'Goomista',type:'in'},
+ {id:'macaamiil',name:'Gawaarida Macaamiisha',type:'in'},
+ {id:'soogasha',name:'Gawaarida Soo Gasha',type:'in'},
+ {id:'withdraw',name:'Withdraw',type:'out'}
+];
+let data=load();
+let current='dashboard';
+
+function load(){
+ try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.entries)return d}catch(e){}
+ return {pw:'1234',entries:[]};
+}
+function save(){localStorage.setItem(KEY,JSON.stringify(data))}
+
+// Lacagta waxaa lagu xisaabiyaa cents (tiro dhan) si looga fogaado qalad decimal
+function toCents(v){const n=Math.round(parseFloat(v)*100);return isFinite(n)?n:NaN}
+function fmt(c){return '$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
+function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+
+function totals(){
+ const t={goomis:0,macaamiil:0,soogasha:0,withdraw:0};
+ data.entries.forEach(e=>{t[e.section]+=e.amount});
+ const inn=t.goomis+t.macaamiil+t.soogasha;
+ return {...t,inn,balance:inn-t.withdraw};
+}
+
+// ---- Furaha sirta ah ----
+const lock=document.getElementById('lock');
+function tryLogin(){
+ if(document.getElementById('pw').value===data.pw){lock.style.display='none';document.getElementById('pw').value='';render()}
+ else document.getElementById('lockerr').textContent='Furaha waa khalad.';
+}
+document.getElementById('enter').onclick=tryLogin;
+document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')tryLogin()});
+document.getElementById('logout').onclick=()=>{lock.style.display='flex'};
+
+// ---- Tabs ----
+function renderTabs(){
+ const items=[{id:'dashboard',name:'Haraaga'},...SECTIONS,{id:'settings',name:'Backup / Furaha'}];
+ document.getElementById('tabs').innerHTML=items.map(i=>`<button data-id="${i.id}" class="${i.id===current?'on':''}">${i.name}</button>`).join('');
+ document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{current=b.dataset.id;render()});
+}
+
+function render(){
+ renderTabs();
+ const v=document.getElementById('view');
+ if(current==='dashboard')v.innerHTML=dashboard();
+ else if(current==='settings'){v.innerHTML=settings();bindSettings()}
+ else{v.innerHTML=sectionView(SECTIONS.find(s=>s.id===current));bindSection(current)}
+}
+
+function dashboard(){
+ const t=totals();
+ const last=data.entries.slice().sort((a,b)=>b.id-a.id).slice(0,8);
+ return `<h2>Haraaga Akoonka Garaashka</h2>
+ <div class="cards">
+  <div class="card"><small>Goomista</small><b>${fmt(t.goomis)}</b></div>
+  <div class="card"><small>Gawaarida Macaamiisha</small><b>${fmt(t.macaamiil)}</b></div>
+  <div class="card"><small>Gawaarida Soo Gasha</small><b>${fmt(t.soogasha)}</b></div>
+  <div class="card"><small>Wadarta soo gashay</small><b>${fmt(t.inn)}</b></div>
+  <div class="card"><small>Withdraw (baxay)</small><b>${fmt(t.withdraw)}</b></div>
+  <div class="card" style="border-top-color:#1b4332"><small>Haraaga hadda</small><b>${fmt(t.balance)}</b></div>
+ </div>
+ <h3>Dhaqdhaqaaqii ugu dambeeyay</h3>
+ ${last.length?table(last,true):'<p>Weli wax lama diiwaan gelin.</p>'}`;
+}
+
+function table(rows,showSection){
+ return `<div class="wrap"><table><tr><th>Taariikh</th>${showSection?'<th>Qayb</th>':''}<th>Faahfaahin</th><th class="num">Qadar</th><th></th></tr>`+
+ rows.map(e=>{
+  const s=SECTIONS.find(x=>x.id===e.section);
+  const info=e.section==='withdraw'?`<b>${esc(e.person)}</b><br>${esc(e.reason)}`:esc(e.note||'');
+  return `<tr><td>${esc(e.date)}</td>${showSection?`<td>${s.name}</td>`:''}<td>${info}</td><td class="num">${s.type==='out'?'-':'+'}${fmt(e.amount)}</td><td><button class="del" data-del="${e.id}">Tir</button></td></tr>`;
+ }).join('')+'</table></div>';
+}
+
+function sectionView(s){
+ const rows=data.entries.filter(e=>e.section===s.id).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+ const sum=rows.reduce((a,e)=>a+e.amount,0);
+ let f=`<h2>${s.name}</h2><p>Wadarta: <b>${fmt(sum)}</b></p><form id="f" novalidate>
+ <label for="amount">Qadarka lacagta ($)</label><input id="amount" type="number" step="0.01" min="0.01" inputmode="decimal">
+ <label for="date">Taariikhda</label><input id="date" type="date" value="${today()}">`;
+ if(s.id==='withdraw'){
+  f+=`<label for="person">Magaca qofka la siiyey</label><input id="person" type="text">
+  <label for="reason">Sababta / waxa lagu bixiyey</label><textarea id="reason" rows="2"></textarea>`;
+ }else{
+  f+=`<label for="note">Faahfaahin (ikhtiyaari)</label><input id="note" type="text">`;
+ }
+ f+=`<div class="err" id="err"></div><button type="submit">Kaydi</button></form>`;
+ return f+(rows.length?table(rows,false):'<p>Weli wax lama diiwaan gelin.</p>');
+}
+
+function bindSection(id){
+ document.getElementById('f').onsubmit=ev=>{
+  ev.preventDefault();
+  const amount=toCents(document.getElementById('amount').value);
+  const date=document.getElementById('date').value;
+  const err=document.getElementById('err');
+  if(!(amount>0)){err.textContent='Geli qadar sax ah oo ka weyn eber.';return}
+  if(!date){err.textContent='Dooro taariikh.';return}
+  const e={id:Date.now(),section:id,amount,date};
+  if(id==='withdraw'){
+   e.person=document.getElementById('person').value.trim();
+   e.reason=document.getElementById('reason').value.trim();
+   if(!e.person){err.textContent='Magaca qofka waa qasab.';return}
+   if(!e.reason){err.textContent='Sababta waa qasab.';return}
+   if(amount>totals().balance){err.textContent='Haraaga akoonka kuma filna. Haraaga: '+fmt(totals().balance);return}
+  }else{e.note=document.getElementById('note').value.trim()}
+  data.entries.push(e);save();render();
+ };
+ bindDelete();
+}
+
+function bindDelete(){
+ document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+  const id=Number(b.dataset.del);
+  const e=data.entries.find(x=>x.id===id);
+  if(e.section!=='withdraw'){
+   const after=totals().balance-e.amount;
+   if(after<0){alert('Lama tirin karo: haraaga wuxuu noqonayaa mid taban.');return}
+  }
+  if(confirm('Ma hubtaa inaad tirto diiwaankan?')){data.entries=data.entries.filter(x=>x.id!==id);save();render()}
+ });
+}
+
+function settings(){
+ return `<h2>Backup / Furaha</h2>
+ <h3>Backup</h3>
+ <p>Xogtaada ku keydi fayl, si aanay u lumin.</p>
+ <button id="exp" style="padding:10px">Soo dejiso Backup</button>
+ <p style="margin-top:16px">Soo celi backup:</p><input type="file" id="imp" accept=".json">
+ <div class="err" id="serr"></div>
+ <h3>Beddel Furaha</h3>
+ <form id="pwf" novalidate>
+  <label for="old">Furaha hadda</label><input id="old" type="password">
+  <label for="new1">Furaha cusub (ugu yaraan 4 xaraf)</label><input id="new1" type="password">
+  <div class="err" id="perr"></div><button type="submit">Beddel</button>
+ </form>`;
+}
+
+function bindSettings(){
+ document.getElementById('exp').onclick=()=>{
+  const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='garaash-backup-'+today()+'.json';a.click();
+ };
+ document.getElementById('imp').onchange=ev=>{
+  const f=ev.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{
+   try{const d=JSON.parse(r.result);if(!d.entries||!Array.isArray(d.entries))throw 0;
+    if(confirm('Tani wuxuu bedeli doonaa xogta hadda jirta. Sii wad?')){data=d;save();render()}
+   }catch(e){document.getElementById('serr').textContent='Faylka ma sax aha.'}
+  };r.readAsText(f);
+ };
+ document.getElementById('pwf').onsubmit=ev=>{
+  ev.preventDefault();
+  const p=document.getElementById('perr');
+  if(document.getElementById('old').value!==data.pw){p.textContent='Furaha hadda waa khalad.';return}
+  const n=document.getElementById('new1').value;
+  if(n.length<4){p.textContent='Furaha cusub aad buu u gaaban yahay.';return}
+  data.pw=n;save();p.style.color='green';p.textContent='Furaha waa la beddelay.';
+ };
+}
+
+document.addEventListener('DOMContentLoaded',()=>{});
+renderTabs();
+</script>
+</body>
+</html>
+
 
