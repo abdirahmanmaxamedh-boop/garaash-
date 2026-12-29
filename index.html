@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="so">
 <head>
@@ -54,8 +55,8 @@ th{background:#eef2f0}
 const KEY='garaash_data_v1';
 const SECTIONS=[
  {id:'goomis',name:'Goomista',type:'in'},
- {id:'macaamiil',name:'Gawaarida Macaamiisha',type:'in'},
- {id:'soogasha',name:'Gawaarida Soo Gasha',type:'in'},
+ {id:'macaamiil',name:'Gawaarida Macaamiisha',type:'in',car:true,ownerReq:true},
+ {id:'soogasha',name:'Gawaarida Soo Gasha',type:'in',car:true,ownerReq:false},
  {id:'withdraw',name:'Withdraw',type:'out'}
 ];
 let data=load();
@@ -125,7 +126,10 @@ function table(rows,showSection){
  return `<div class="wrap"><table><tr><th>Taariikh</th>${showSection?'<th>Qayb</th>':''}<th>Faahfaahin</th><th class="num">Qadar</th><th></th></tr>`+
  rows.map(e=>{
   const s=SECTIONS.find(x=>x.id===e.section);
-  const info=e.section==='withdraw'?`<b>${esc(e.person)}</b><br>${esc(e.reason)}`:esc(e.note||'');
+  let info;
+  if(e.section==='withdraw')info=`<b>${esc(e.person)}</b><br>${esc(e.reason)}`;
+  else if(s.car)info=`<b>${esc(e.carType)}</b> &middot; ${esc(e.plate)}`+(e.owner?`<br>Milkiile: ${esc(e.owner)}`:'')+(e.bringer?`<br>Keenay: ${esc(e.bringer)}`:'')+(e.note?`<br>${esc(e.note)}`:'');
+  else info=esc(e.note||'');
   return `<tr><td>${esc(e.date)}</td>${showSection?`<td>${s.name}</td>`:''}<td>${info}</td><td class="num">${s.type==='out'?'-':'+'}${fmt(e.amount)}</td><td><button class="del" data-del="${e.id}">Tir</button></td></tr>`;
  }).join('')+'</table></div>';
 }
@@ -139,6 +143,12 @@ function sectionView(s){
  if(s.id==='withdraw'){
   f+=`<label for="person">Magaca qofka la siiyey</label><input id="person" type="text">
   <label for="reason">Sababta / waxa lagu bixiyey</label><textarea id="reason" rows="2"></textarea>`;
+ }else if(s.car){
+  f+=`<label for="carType">Nooca gaariga</label><input id="carType" type="text">
+  <label for="plate">Taarkada (plate)</label><input id="plate" type="text">
+  <label for="owner">Magaca milkiilaha${s.ownerReq?'':' (ikhtiyaari)'}</label><input id="owner" type="text">
+  <label for="bringer">Magaca qofka keenay (ikhtiyaari)</label><input id="bringer" type="text">
+  <label for="note">Faahfaahin kale (ikhtiyaari)</label><input id="note" type="text">`;
  }else{
   f+=`<label for="note">Faahfaahin (ikhtiyaari)</label><input id="note" type="text">`;
  }
@@ -147,6 +157,7 @@ function sectionView(s){
 }
 
 function bindSection(id){
+ const s=SECTIONS.find(x=>x.id===id);
  document.getElementById('f').onsubmit=ev=>{
   ev.preventDefault();
   const amount=toCents(document.getElementById('amount').value);
@@ -161,6 +172,15 @@ function bindSection(id){
    if(!e.person){err.textContent='Magaca qofka waa qasab.';return}
    if(!e.reason){err.textContent='Sababta waa qasab.';return}
    if(amount>totals().balance){err.textContent='Haraaga akoonka kuma filna. Haraaga: '+fmt(totals().balance);return}
+  }else if(s.car){
+   e.carType=document.getElementById('carType').value.trim();
+   e.plate=document.getElementById('plate').value.trim().toUpperCase();
+   e.owner=document.getElementById('owner').value.trim();
+   e.bringer=document.getElementById('bringer').value.trim();
+   e.note=document.getElementById('note').value.trim();
+   if(!e.carType){err.textContent='Nooca gaariga waa qasab.';return}
+   if(!e.plate){err.textContent='Taarkada waa qasab.';return}
+   if(s.ownerReq&&!e.owner){err.textContent='Magaca milkiilaha waa qasab.';return}
   }else{e.note=document.getElementById('note').value.trim()}
   data.entries.push(e);save();render();
  };
@@ -223,5 +243,4 @@ renderTabs();
 </script>
 </body>
 </html>
-
 
